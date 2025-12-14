@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 import tkinter as tk
 from tkinter import messagebox
+import os  # 用來處理圖片路徑
 
 # === 1. 定義「牛奶」物件 (Product) ===
 class Milk:
@@ -9,7 +10,6 @@ class Milk:
         self.price = price
         self.image_file = image_file
         self.image_obj = None 
-        # 新增：商品詳細說明 (所有牛奶共用相同的描述)
         self.description = (
             "產地: 台灣\n"
             "容量: 600毫升\n"
@@ -25,27 +25,49 @@ class Milk:
 # === 2. 定義「購物車」物件 (Logic) ===
 class ShoppingCart:
     def __init__(self):
-        self.items = []
+        # 結構： { "牛奶": {"obj": milk物件, "count": 數量}, ... }
+        self.items = {}
 
     def add_milk(self, milk):
-        self.items.append(milk)
+        """增加數量 (如果商品不在車上就加入，在車上就+1)"""
+        if milk.name in self.items:
+            self.items[milk.name]['count'] += 1
+        else:
+            self.items[milk.name] = {
+                "obj": milk,
+                "count": 1
+            }
+
+    def decrease_milk(self, milk_name):
+        """減少數量 (-1)，如果剩下 0 個就移除"""
+        if milk_name in self.items:
+            self.items[milk_name]['count'] -= 1
+            # 如果數量歸零，從字典中刪除該商品
+            if self.items[milk_name]['count'] <= 0:
+                del self.items[milk_name]
 
     def get_total(self):
-        return sum(item.price for item in self.items)
+        total = 0
+        for name, data in self.items.items():
+            price = data['obj'].price
+            count = data['count']
+            total += price * count
+        return total
 
     def clear(self):
-        self.items = []
+        self.items = {}
 
 # === 3. 定義「視窗介面」物件 (GUI) ===
 class MilkOrderApp:
     def __init__(self, root):
         self.root = root
         self.root.title("牛奶訂購系統")
-        self.root.geometry("520x680") # 稍微加寬一點點
+        self.root.geometry("600x750") # 視窗稍微拉長以容納新介面
 
         self.cart = ShoppingCart()
+        
+        self.current_dir = os.path.dirname(os.path.abspath(__file__))
 
-        # 商品設定
         self.available_milks = [
             Milk("牛奶", 45, "牛奶.png"),
             Milk("蘋果牛奶", 50, "蘋果牛奶.png"),
@@ -56,29 +78,28 @@ class MilkOrderApp:
         self.create_widgets()
 
     def create_widgets(self):
-        # 標題
-        tk.Label(self.root, text="--- 請選擇牛奶種類 ---", font=("Arial", 16, "bold")).pack(pady=(20, 10))
+        # --- 上半部：商品選擇區 ---
+        tk.Label(self.root, text="--- 請選擇牛奶種類 ---", font=("Arial", 16, "bold")).pack(pady=(15, 5))
 
-        # 商品列表區 (使用 Canvas 加上 Scrollbar 雖然更好，但為了簡單我們先用 Frame)
-        frame_products = tk.Frame(self.root)
-        frame_products.pack(pady=5, fill='x') # fill='x' 讓它跟視窗一樣寬
+        # 這裡我們用一個 Frame 包住商品按鈕，避免畫面太長，稍微限制高度
+        frame_top = tk.Frame(self.root)
+        frame_top.pack(fill='x', pady=5)
 
         for milk in self.available_milks:
-            # 圖片處理
+            # 載入圖片
             try:
-                img = tk.PhotoImage(file=milk.image_file)
+                full_image_path = os.path.join(self.current_dir, milk.image_file)
+                img = tk.PhotoImage(file=full_image_path)
                 img_resized = img.subsample(3, 3)
                 milk.image_obj = img_resized
             except Exception as e:
-                print(f"圖片載入失敗 {milk.image_file}: {e}")
+                print(f"圖片載入失敗: {e}")
                 milk.image_obj = None 
 
-            # --- 修改排版 ---
-            # 每一種商品都用一個獨立的 Frame (列) 來裝
-            row_frame = tk.Frame(frame_products)
-            row_frame.pack(fill='x', pady=5, padx=20) # 這一列要佔滿橫向空間
+            row_frame = tk.Frame(frame_top)
+            row_frame.pack(fill='x', pady=3, padx=20)
 
-            # 1. 左邊：加入購物車按鈕 (佔據大部分空間)
+            # 加入購物車按鈕
             btn_add = tk.Button(row_frame, 
                             text=f"  {milk.name}\n  ${milk.price}", 
                             image=milk.image_obj, 
@@ -87,30 +108,57 @@ class MilkOrderApp:
                             padx=10,               
                             anchor="w",           
                             command=lambda m=milk: self.add_to_cart(m))
-            # side="left" 靠左, expand=True 佔據剩餘空間, fill='x' 拉長填滿
             btn_add.pack(side="left", expand=True, fill='x')
 
-            # 2. 右邊：資訊按鈕 (固定寬度)
+            # 資訊按鈕
             btn_info = tk.Button(row_frame, 
                                  text="商品\n資訊", 
                                  bg="lightblue", 
                                  font=("Arial", 10),
-                                 width=6, # 設定按鈕寬度
+                                 width=6, 
                                  command=lambda m=milk: self.show_product_info(m))
-            # side="right" 靠右, fill='y' 讓高度跟左邊按鈕一樣高
             btn_info.pack(side="right", fill='y', padx=(5, 0))
 
-        # 購物車區
-        tk.Label(self.root, text="--- 購物車 ---", font=("Arial", 12)).pack(pady=(20, 5))
-        self.cart_listbox = tk.Listbox(self.root, width=50, height=8, font=("Arial", 10))
-        self.cart_listbox.pack()
+        # --- 下半部：購物車顯示區 (使用 Canvas 製作可捲動清單) ---
+        tk.Label(self.root, text="--- 購物車清單 ---", font=("Arial", 14, "bold"), fg="darkgreen").pack(pady=(15, 5))
 
-        # 總金額
-        self.label_total = tk.Label(self.root, text="總金額: $0", font=("Arial", 14, "bold"), fg="blue")
-        self.label_total.pack(pady=15)
+        # 1. 建立一個容器 Frame 來放 Canvas 和 Scrollbar
+        cart_container = tk.Frame(self.root, bd=2, relief="groove")
+        cart_container.pack(fill='both', expand=True, padx=20, pady=5)
 
-        # 操作按鈕
-        frame_actions = tk.Frame(self.root)
+        # 2. 建立 Canvas (畫布)
+        self.canvas_cart = tk.Canvas(cart_container, bg="#f0f0f0")
+        
+        # 3. 建立捲軸
+        scrollbar = tk.Scrollbar(cart_container, orient="vertical", command=self.canvas_cart.yview)
+        
+        # 4. 設定 Canvas 的捲動連結
+        self.canvas_cart.configure(yscrollcommand=scrollbar.set)
+
+        # 5. 排版 Canvas 和 Scrollbar
+        scrollbar.pack(side="right", fill="y")
+        self.canvas_cart.pack(side="left", fill="both", expand=True)
+
+        # 6. 【關鍵】在 Canvas 裡面挖一個洞，放一個 Frame (這才是我們真正放商品列的地方)
+        self.frame_cart_items = tk.Frame(self.canvas_cart, bg="#f0f0f0")
+        
+        # 把這個 Frame 變成 Canvas 上的一個視窗物件
+        self.canvas_window = self.canvas_cart.create_window((0, 0), window=self.frame_cart_items, anchor="nw")
+
+        # 7. 綁定事件：當 frame_cart_items 大小改變時，調整 Canvas 的捲動範圍 (Scrollregion)
+        self.frame_cart_items.bind("<Configure>", self.on_frame_configure)
+        # 綁定事件：當 Canvas 大小改變時，調整裡面 Frame 的寬度
+        self.canvas_cart.bind("<Configure>", self.on_canvas_configure)
+
+
+        # --- 底部：總金額與結帳 ---
+        frame_bottom = tk.Frame(self.root, bg="white")
+        frame_bottom.pack(fill='x', side='bottom')
+
+        self.label_total = tk.Label(frame_bottom, text="總金額: $0", font=("Arial", 14, "bold"), fg="blue", bg="white")
+        self.label_total.pack(pady=10)
+
+        frame_actions = tk.Frame(frame_bottom, bg="white")
         frame_actions.pack(pady=10, fill='x')
         
         btn_checkout = tk.Button(frame_actions, text="結帳", bg="gold", font=("Arial", 12), command=self.checkout)
@@ -119,39 +167,94 @@ class MilkOrderApp:
         btn_clear = tk.Button(frame_actions, text="清空", bg="salmon", font=("Arial", 12), command=self.clear_cart)
         btn_clear.pack(side="right", expand=True, fill='x', padx=(10, 20))
 
-    # --- 功能方法 ---
+    # --- 捲動相關設定 (新手只要照抄即可，這是固定寫法) ---
+    def on_frame_configure(self, event):
+        """當內容變多時，告訴 Canvas 捲動範圍變大了"""
+        self.canvas_cart.configure(scrollregion=self.canvas_cart.bbox("all"))
+
+    def on_canvas_configure(self, event):
+        """當視窗拉寬時，讓裡面的內容也跟著拉寬"""
+        self.canvas_cart.itemconfig(self.canvas_window, width=event.width)
+
+    # --- 核心功能方法 ---
+
     def add_to_cart(self, milk):
         self.cart.add_milk(milk)
-        self.cart_listbox.insert(tk.END, f"{milk.name} - ${milk.price}")
-        self.update_total_display()
-        self.cart_listbox.see(tk.END)
+        self.refresh_cart_display()
 
-    def update_total_display(self):
-        self.label_total.config(text=f"總金額: ${self.cart.get_total()}")
+    # 新增：給 +1 按鈕用的功能
+    def increase_item(self, milk_name):
+        # 因為 add_milk 需要 milk 物件，我們從購物車字典裡找出來
+        if milk_name in self.cart.items:
+            milk_obj = self.cart.items[milk_name]['obj']
+            self.cart.add_milk(milk_obj)
+            self.refresh_cart_display()
+
+    # 新增：給 -1 按鈕用的功能
+    def decrease_item(self, milk_name):
+        self.cart.decrease_milk(milk_name)
+        self.refresh_cart_display()
+
+    def refresh_cart_display(self):
+        """【重要】動態產生購物車內容"""
+        # 1. 把購物車區域清空 (刪除所有子元件)
+        for widget in self.frame_cart_items.winfo_children():
+            widget.destroy()
+        
+        # 2. 針對購物車內每一個商品，產生一整列 (Row)
+        for name, data in self.cart.items.items():
+            milk_obj = data['obj']
+            count = data['count']
+            sub_total = milk_obj.price * count
+
+            # 建立這一列的容器 Frame
+            row = tk.Frame(self.frame_cart_items, bg="white", bd=1, relief="solid")
+            row.pack(fill='x', pady=2, padx=5)
+
+            # 品名
+            tk.Label(row, text=f"{name}", font=("Arial", 11, "bold"), bg="white", width=10, anchor="w").pack(side="left", padx=5)
+            
+            # 單價
+            tk.Label(row, text=f"${milk_obj.price}", font=("Arial", 10), bg="white", width=5).pack(side="left")
+
+            # --- 數量控制區 ---
+            # 減號按鈕 (使用 lambda 傳入名稱)
+            btn_minus = tk.Button(row, text="-", font=("Arial", 10, "bold"), bg="#ffcccc", width=2,
+                                  command=lambda n=name: self.decrease_item(n))
+            btn_minus.pack(side="left", padx=5)
+
+            # 數量顯示
+            tk.Label(row, text=f"{count}", font=("Arial", 11, "bold"), bg="white", width=3).pack(side="left")
+
+            # 加號按鈕
+            btn_plus = tk.Button(row, text="+", font=("Arial", 10, "bold"), bg="#ccffcc", width=2,
+                                 command=lambda n=name: self.increase_item(n))
+            btn_plus.pack(side="left", padx=5)
+
+            # 小計
+            tk.Label(row, text=f"小計:${sub_total}", font=("Arial", 10), fg="gray", bg="white").pack(side="right", padx=10)
+            
+        # 更新總金額
+        total = self.cart.get_total()
+        self.label_total.config(text=f"總金額: ${total}")
 
     def clear_cart(self):
         self.cart.clear()
-        self.cart_listbox.delete(0, tk.END)
-        self.update_total_display()
+        self.refresh_cart_display()
 
     def show_product_info(self, milk):
-        """顯示商品詳細資訊的彈出視窗"""
         info_window = tk.Toplevel(self.root)
         info_window.title(f"{milk.name} - 詳細資訊")
         info_window.geometry("300x250")
 
-        # 顯示標題
         tk.Label(info_window, text=milk.name, font=("Arial", 14, "bold"), fg="darkblue").pack(pady=10)
         
-        # 顯示描述內容 (使用 Message 元件或 wraplength 讓文字自動換行)
         lbl_desc = tk.Label(info_window, 
                             text=milk.description, 
                             font=("Arial", 11), 
-                            justify="left", # 文字靠左對齊
-                            wraplength=260) # 超過 260 像素就換行
+                            justify="left", 
+                            wraplength=260) 
         lbl_desc.pack(pady=10, padx=20)
-
-        # 關閉按鈕
         tk.Button(info_window, text="關閉", command=info_window.destroy).pack(pady=10)
 
     def checkout(self):
